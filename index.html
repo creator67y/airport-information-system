@@ -61,6 +61,10 @@
                 <span class="nav-text">Информация</span>
                 <span class="nav-badge new-event-badge" id="eventsCountBadge">0</span>
             </button>
+            <button class="nav-tab" data-tab="analytics">
+                <span class="nav-icon">📊</span>
+                <span class="nav-text">Аналитика</span>
+            </button>
         </nav>
 
         <!-- ===================================================================
@@ -381,7 +385,88 @@
             </div>
         </section>
 
-        
+        <!-- РАЗДЕЛ 6: АНАЛИТИКА -->
+<section id="analyticsSection" class="tab-content">
+
+    <div class="analytics-header">
+        <div>
+            <h2>Аналитика рейсов</h2>
+            <p>Статистика работы аэропорта «Северный»</p>
+        </div>
+
+        <div class="analytics-period">
+            <label for="analyticsPeriod" class="control-label">
+                Период:
+            </label>
+            <select id="analyticsPeriod" class="status-select">
+                <option value="7">Последние 7 дней</option>
+                <option value="30" selected>Последние 30 дней</option>
+            </select>
+        </div>
+    </div>
+
+    <!-- Основные показатели -->
+    <div class="analytics-stats">
+        <div class="analytics-stat-card">
+            <span class="analytics-stat-value" id="analyticsTotal">0</span>
+            <span class="analytics-stat-label">Всего рейсов</span>
+        </div>
+
+        <div class="analytics-stat-card analytics-completed">
+            <span class="analytics-stat-value" id="analyticsCompleted">0</span>
+            <span class="analytics-stat-label">Выполнено</span>
+        </div>
+
+        <div class="analytics-stat-card analytics-delayed">
+            <span class="analytics-stat-value" id="analyticsDelayed">0</span>
+            <span class="analytics-stat-label">Задержано</span>
+        </div>
+
+        <div class="analytics-stat-card analytics-cancelled">
+            <span class="analytics-stat-value" id="analyticsCancelled">0</span>
+            <span class="analytics-stat-label">Отменено</span>
+        </div>
+    </div>
+
+    <!-- Статистика по направлениям -->
+    <div class="analytics-panel">
+        <h3>Статистика по направлениям</h3>
+        <p class="analytics-description">
+            Количество рейсов по каждому направлению за выбранный период
+        </p>
+
+        <div class="table-responsive">
+            <table class="flights-table analytics-table">
+                <thead>
+                    <tr>
+                        <th>Направление</th>
+                        <th>Всего</th>
+                        <th>Выполнено</th>
+                        <th>Отменено</th>
+                    </tr>
+                </thead>
+                <tbody id="analyticsDirectionsBody">
+                    <tr>
+                        <td colspan="4">Нет данных</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Популярные направления -->
+    <div class="analytics-panel">
+        <h3>Популярные направления</h3>
+        <p class="analytics-description">
+            Направления с наибольшим количеством рейсов
+        </p>
+
+        <div id="popularDirectionsChart" class="popular-directions-chart">
+            <p>Нет данных для отображения</p>
+        </div>
+    </div>
+
+</section>
 
         <!-- Всплывающие уведомления (Toast) о новых событиях -->
         <div id="toastNotification" class="toast-notification"></div>

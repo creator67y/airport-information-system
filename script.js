@@ -61,7 +61,14 @@ const flightMapCanvas = document.getElementById("flightMapCanvas");
 // Раздел «Информация» (Лента)
 const eventsTimeline = document.getElementById("eventsTimeline");
 const eventCategoryFilter = document.getElementById("eventCategoryFilter");
-
+// Раздел «Аналитика»
+const analyticsPeriod = document.getElementById("analyticsPeriod");
+const analyticsTotal = document.getElementById("analyticsTotal");
+const analyticsCompleted = document.getElementById("analyticsCompleted");
+const analyticsDelayed = document.getElementById("analyticsDelayed");
+const analyticsCancelled = document.getElementById("analyticsCancelled");
+const analyticsDirectionsBody = document.getElementById("analyticsDirectionsBody");
+const popularDirectionsChart = document.getElementById("popularDirectionsChart");
 
 // Всплывающее уведомление
 const toastNotification = document.getElementById("toastNotification");
@@ -148,7 +155,79 @@ function getMoscowDateKey() {
 const AIRPORT_STORAGE_KEY =
     `airportNorthernData_${getMoscowDateKey()}`;
 
+// Отдельная история для накопительной аналитики
+const FLIGHT_HISTORY_STORAGE_KEY = "airportNorthernFlightHistory";
+let FLIGHT_HISTORY = [];
 
+function loadFlightHistory() {
+    try {
+        const saved = localStorage.getItem(FLIGHT_HISTORY_STORAGE_KEY);
+        FLIGHT_HISTORY = saved ? JSON.parse(saved) : [];
+
+        if (!Array.isArray(FLIGHT_HISTORY)) {
+            FLIGHT_HISTORY = [];
+        }
+    } catch (error) {
+        console.error("Ошибка загрузки истории рейсов:", error);
+        FLIGHT_HISTORY = [];
+    }
+}
+
+function saveFlightHistory() {
+    try {
+        localStorage.setItem(
+            FLIGHT_HISTORY_STORAGE_KEY,
+            JSON.stringify(FLIGHT_HISTORY)
+        );
+    } catch (error) {
+        console.error("Ошибка сохранения истории рейсов:", error);
+    }
+}
+
+// Получаем дату рейса по московскому времени
+function getFlightHistoryDate(flight, direction) {
+    const dateValue = direction === "departure"
+        ? flight.scheduledAt || flight.expectedDepartureAt
+        : flight.scheduledAt || flight.expectedArrivalAt;
+
+    const date = dateValue ? new Date(dateValue) : new Date();
+
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Moscow",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+    }).formatToParts(date);
+
+    const values = {};
+    parts.forEach(part => values[part.type] = part.value);
+
+    return `${values.year}-${values.month}-${values.day}`;
+}
+
+// Добавляем итог рейса в историю только один раз
+function recordFlightOutcome(flight, direction, outcome) {
+    const eventDate = getFlightHistoryDate(flight, direction);
+    const id = `${direction}_${flight.flightNumber}_${eventDate}`;
+
+    if (FLIGHT_HISTORY.some(item => item.id === id)) {
+        return false;
+    }
+
+    FLIGHT_HISTORY.push({
+        id,
+        flightNumber: flight.flightNumber,
+        direction,
+        city: direction === "departure"
+            ? flight.destination
+            : flight.origin,
+        eventDate,
+        outcome,
+        wasDelayed: Boolean(flight.isDelayed)
+    });
+
+    return true;
+}
 // Сохраняем данные аэропорта
 function saveAirportData() {
     try {
@@ -1023,7 +1102,11 @@ function switchTab(targetTabName) {
         }
     });
     if (targetTabName === "map") {
-        renderFlightMap();
+    renderFlightMap();
+    }
+
+    if (targetTabName === "analytics") {
+        renderAnalytics();
     }
 }
 
@@ -1035,12 +1118,160 @@ function refreshAllViews() {
     renderDepartures();
     renderArrivals();
     renderEvents();
+    renderAnalytics();
+
     if (document.getElementById("searchSection").classList.contains("active")) {
         performGlobalSearch();
     }
+
     if (document.getElementById("mapSection").classList.contains("active")) {
         renderFlightMap();
     }
+}
+// ======================================================
+// АНАЛИТИКА РЕЙСОВ
+// ======================================================
+
+function renderAnalytics() {
+    if (!analyticsPeriod) return;
+
+    const days = Number(analyticsPeriod.value) || 30;
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+
+    // Выбираем записи за нужный период
+    const records = FLIGHT_HISTORY.filter(item => {
+        const date = new Date(
+            `${item.eventDate}T00:00:00+03:00`
+        ).getTime();
+
+        return date >= cutoff;
+    });
+
+    // Общие показатели
+    const total = records.length;
+    const completed = records.filter(
+        item => item.outcome === "completed"
+    ).length;
+    const delayed = records.filter(
+        item => item.wasDelayed
+    ).length;
+    const cancelled = records.filter(
+        item => item.outcome === "cancelled"
+    ).length;
+
+    analyticsTotal.textContent = total;
+    analyticsCompleted.textContent = completed;
+    analyticsDelayed.textContent = delayed;
+    analyticsCancelled.textContent = cancelled;
+
+    // Группировка по направлениям
+    const directions = {};
+
+    records.forEach(item => {
+        const key = `${item.direction}_${item.city}`;
+
+        if (!directions[key]) {
+            directions[key] = {
+                city: item.city,
+                direction: item.direction,
+                total: 0,
+                completed: 0,
+                cancelled: 0
+            };
+        }
+
+        directions[key].total++;
+
+        if (item.outcome === "completed") {
+            directions[key].completed++;
+        }
+
+        if (item.outcome === "cancelled") {
+            directions[key].cancelled++;
+        }
+    });
+
+    const directionList = Object.values(directions)
+        .sort((a, b) => b.total - a.total);
+
+    // Таблица направлений
+    if (directionList.length === 0) {
+        analyticsDirectionsBody.innerHTML = `
+            <tr>
+                <td colspan="4">За выбранный период рейсов пока нет</td>
+            </tr>
+        `;
+    } else {
+        analyticsDirectionsBody.innerHTML = directionList.map(item => {
+            const directionName = item.direction === "departure"
+                ? "Вылет"
+                : "Прилёт";
+
+            return `
+                <tr>
+                    <td>
+                        <strong>${escapeHtml(item.city)}</strong>
+                        <span class="analytics-direction-type">
+                            ${directionName}
+                        </span>
+                    </td>
+                    <td>${item.total}</td>
+                    <td class="analytics-number-completed">
+                        ${item.completed}
+                    </td>
+                    <td class="analytics-number-cancelled">
+                        ${item.cancelled}
+                    </td>
+                </tr>
+            `;
+        }).join("");
+    }
+
+    // Диаграмма популярных направлений — 5 лидеров
+    const popularDirections = directionList.slice(0, 5);
+
+    if (popularDirections.length === 0) {
+        popularDirectionsChart.innerHTML =
+            "<p>Нет данных для отображения</p>";
+        return;
+    }
+
+    const maxCount = Math.max(
+        ...popularDirections.map(item => item.total)
+    );
+
+    popularDirectionsChart.innerHTML = popularDirections.map(item => {
+        const height = Math.max(
+            8,
+            (item.total / maxCount) * 190
+        );
+
+        const directionName = item.direction === "departure"
+            ? "Вылет"
+            : "Прилёт";
+
+        return `
+            <div class="popular-direction-item">
+                <div class="popular-direction-value">
+                    ${item.total}
+                </div>
+
+                <div class="popular-direction-bar-wrapper">
+                    <div class="popular-direction-bar"
+                         style="height: ${height}px">
+                    </div>
+                </div>
+
+                <div class="popular-direction-city">
+                    ${escapeHtml(item.city)}
+                </div>
+
+                <div class="popular-direction-type">
+                    ${directionName}
+                </div>
+            </div>
+        `;
+    }).join("");
 }
 // ======================================================
 // АВТОМАТИЧЕСКОЕ ОБНОВЛЕНИЕ СТАТУСОВ ПО ВРЕМЕНИ
@@ -1078,6 +1309,7 @@ function updateFlightStatusesByTime(now = Date.now()) {
 
     let departuresChanged = false;
     let arrivalsChanged = false;
+    let historyChanged = false;
 
     // При первом запуске не создаём массовые события
     const createEvents = !isFirstAutomaticStatusCheck;
@@ -1093,6 +1325,9 @@ function updateFlightStatusesByTime(now = Date.now()) {
         // Отменённые рейсы не участвуют в автоматизации
         if (flight.isCancelled || flight.status === "Отменён") {
             flight.status = "Отменён";
+            historyChanged = recordFlightOutcome(
+                flight, "departure", "cancelled"
+            ) || historyChanged;
             return;
         }
 
@@ -1127,6 +1362,12 @@ function updateFlightStatusesByTime(now = Date.now()) {
         }
         else {
             newStatus = "По расписанию";
+        }
+
+        if (newStatus === "Вылетел") {
+            historyChanged = recordFlightOutcome(
+                flight, "departure", "completed"
+            ) || historyChanged;
         }
 
         const oldStatus = flight.status;
@@ -1210,6 +1451,9 @@ function updateFlightStatusesByTime(now = Date.now()) {
         // Отменённые рейсы не участвуют в автоматизации
         if (flight.isCancelled || flight.status === "Отменён") {
             flight.status = "Отменён";
+            historyChanged = recordFlightOutcome(
+                flight, "arrival", "cancelled"
+            ) || historyChanged;
             return;
         }
 
@@ -1240,7 +1484,13 @@ function updateFlightStatusesByTime(now = Date.now()) {
         else {
             newStatus = "По расписанию";
         }
-
+        if (
+            ["Приземлился", "Выдача багажа", "Завершён"].includes(newStatus)
+        ) {
+            historyChanged = recordFlightOutcome(
+                flight, "arrival", "completed"
+            ) || historyChanged;
+        }
         const oldStatus = flight.status;
 
         // Фиксируем имитируемое фактическое время прибытия
@@ -1320,7 +1570,11 @@ function updateFlightStatusesByTime(now = Date.now()) {
 
     isFirstAutomaticStatusCheck = false;
 
-    if (departuresChanged || arrivalsChanged) {
+    if (historyChanged) {
+        saveFlightHistory();
+    }
+
+    if (departuresChanged || arrivalsChanged || historyChanged) {
 
         const updateTime = getCurrentTimeString();
 
@@ -1410,7 +1664,8 @@ flightMapSelect.addEventListener("change", renderFlightMap);
 // Лента информации
 eventCategoryFilter.addEventListener("change", renderEvents);
 
-
+// Аналитика: изменение периода
+analyticsPeriod.addEventListener("change", renderAnalytics);
 
 // ==========================================================================
 // РАЗДЕЛ 13: ИНИЦИАЛИЗАЦИЯ ПРИ ЗАПУСКЕ
@@ -1418,7 +1673,7 @@ eventCategoryFilter.addEventListener("change", renderEvents);
 function initApp() {
     // Загружаем сохранённые данные до отображения табло
     loadAirportData();
-
+    loadFlightHistory();
     // Обновление часов каждую секунду
     updateClock();
     setInterval(updateClock, 1000);
@@ -1432,7 +1687,7 @@ function initApp() {
     renderDepartures();
     renderArrivals();
     renderEvents();
-
+    renderAnalytics();
     // Первая проверка статусов при открытии приложения
     updateFlightStatusesByTime();
 
